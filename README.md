@@ -6,8 +6,7 @@ There is nothing to install and no server to run. Everything is in `index.html`.
 
 ## Screenshot
 
-<!-- Save a picture as screenshot.png in this folder, then replace the line below with: ![Two agents chatting](screenshot.png) -->
-*Screenshot coming soon.*
+![A coder agent and a reviewer agent chatting, with the tokens used under each reply](screenshot.png)
 
 ## What it does
 
