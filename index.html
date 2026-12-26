@@ -86,8 +86,8 @@ const nameOf = id => id === 'a' ? 'Agent 1' : 'Agent 2';
 
 /* ── Files: turned into text or base64, stored in this browser ── */
 const MEDIA = {pdf:'application/pdf', png:'image/png', jpg:'image/jpeg', jpeg:'image/jpeg', webp:'image/webp', heic:'image/heic', heif:'image/heif',
-  gif:'image/gif', bmp:'image/bmp', avif:'image/avif', mp3:'audio/mp3', wav:'audio/wav', m4a:'audio/mp4', aac:'audio/aac', ogg:'audio/ogg', flac:'audio/flac', aiff:'audio/aiff',
-  mp4:'video/mp4', mpeg:'video/mpeg', mpg:'video/mpeg', mov:'video/mov', avi:'video/avi', flv:'video/x-flv', webm:'video/webm', wmv:'video/wmv', '3gp':'video/3gpp'};
+  gif:'image/gif', bmp:'image/bmp', avif:'image/avif'};
+const AUDIO_VIDEO = /^(mp3|wav|m4a|aac|ogg|oga|opus|flac|aiff?|wma|mp4|m4v|mpe?g|mov|avi|flv|webm|wmv|mkv|ogv|3gp)$/, NO_AUDIO_VIDEO = 'Audio and video files are not supported.';
 const MAX_MEDIA = 18e6;  // base64 characters per conversation, since every turn sends the files again in one request
 const MAX_TEXT = 2e5, MAX_ALLTEXT = 6e5; // characters per file, and per conversation
 const fileData = new Map(); // id -> {mime, data} or {text}
@@ -218,9 +218,11 @@ async function zipText(zip) {
 /** Turn any file into {text} or {mime, data}. Throws with a reason people can act on. */
 async function readFile(file) {
   if (!file.size) throw new Error('It is empty.');
+  const ext = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '', isAV = /^(audio|video)\//.test(file.type);
+  if (AUDIO_VIDEO.test(ext) || !ext && isAV) throw new Error(NO_AUDIO_VIDEO);
   if (file.size > 1e8) throw new Error('It is too large.');
-  const ext = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '', isText = /^text\/|svg|json|xml/.test(file.type);
-  const mime = MEDIA[ext] || (!ext && /^(image|audio|video)\/|pdf/.test(file.type) && !isText ? file.type : '');
+  const isText = /^text\/|svg|json|xml/.test(file.type);
+  const mime = MEDIA[ext] || (!ext && /^image\/|pdf/.test(file.type) && !isText ? file.type : '');
   if (mime) {
     const m = mime.startsWith('image/') ? await shrinkImage(file, mime) : {blob:file, mime};
     if (m.blob.size*4/3 > MAX_MEDIA) throw new Error(`It is too large. The limit is about ${sizeOf(MAX_MEDIA*3/4)}.`);
@@ -228,7 +230,7 @@ async function readFile(file) {
   }
   const bytes = new Uint8Array(await file.arrayBuffer()), zip = bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] < 9;
   const text = zip ? await zipText(readZip(bytes)) : decodeText(bytes);
-  if (text == null) throw new Error('Gemini cannot read this kind of file. If you can, save it as a PDF, text or a newer Office file first.');
+  if (text == null) throw new Error(isAV ? NO_AUDIO_VIDEO : 'Gemini cannot read this kind of file. If you can, save it as a PDF, text or a newer Office file first.');
   if (!text.trim()) throw new Error('No text was found in it. Try saving it as a PDF.');
   return text.length > MAX_TEXT ? {text:text.slice(0, MAX_TEXT), cut:true} : {text};
 }

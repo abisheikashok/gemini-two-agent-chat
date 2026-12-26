@@ -85,18 +85,16 @@ There are no hidden instructions.
 | Zip | `.zip` | A list of the files inside, plus the ones that are plain text |
 | PDF | `.pdf` | As a PDF |
 | Images | PNG, JPEG, WebP, HEIC, HEIF, GIF, BMP, AVIF | As an image. GIF, BMP, AVIF and most images of 4 MB or more are changed to JPEG first. |
-| Audio | MP3, WAV, M4A, AAC, OGG, FLAC, AIFF | As audio |
-| Video | MP4, MPEG, MOV, AVI, FLV, WebM, WMV, 3GP | As video |
 
 The page accepts these types, but the model you choose may not support all of them.
 
 **Limits**
 
-- PDFs, images, audio and video: about 13.5 MB in total per chat
+- PDFs and images: about 13.5 MB in total per chat
 - Text: the first 200,000 characters of each file, and about 600,000 characters in total per chat
 - Any single file: 100 MB before it is read
 
-Old Office files (`.doc`, `.xls`, `.ppt`) and programs cannot be read.
+Audio and video files are not supported. Old Office files (`.doc`, `.xls`, `.ppt`) and programs cannot be read.
 
 ## Privacy
 
@@ -135,7 +133,7 @@ Send your task to **Both**, then click **Let them talk**. Click **Stop** when yo
 
 ## Testing
 
-Chat and adding files were tested with a real Gemini API key. Other checks used a fake Gemini in Chrome. Not every model, file type or setting was tested with a real key.
+Chat and these file types were tested with a real Gemini API key: text, Office, zip, PDF and image files. Not every model, file type or setting was tested with a real key.
 
 ## License
 
