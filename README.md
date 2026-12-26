@@ -2,6 +2,8 @@
 
 Two Gemini agents chat with each other in one HTML file. Set each agent's role and model, and see the tokens used per reply.
 
+**[Try it online](https://abisheikashok.github.io/gemini-two-agent-chat/)** with your own Gemini API key.
+
 There is nothing to install and no server to run. Everything is in `index.html`.
 
 ## Screenshot
