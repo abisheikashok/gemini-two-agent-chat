@@ -81,6 +81,8 @@ There are no hidden instructions.
 | Kind | Types | How it is sent |
 |---|---|---|
 | Text | Plain text, CSV, code and similar | As text, with the file name |
+| Office | `.docx`, `.xlsx`, `.pptx`, OpenDocument | The text only, with the file name. No pictures or charts. |
+| Zip | `.zip` | A list of the files inside, plus the ones that are plain text |
 | PDF | `.pdf` | As a PDF |
 | Images | PNG, JPEG, WebP, HEIC, HEIF, GIF, BMP, AVIF | As an image. GIF, BMP, AVIF and most images of 4 MB or more are changed to JPEG first. |
 
@@ -92,7 +94,7 @@ The page accepts these types, but the model you choose may not support all of th
 - Text: the first 200,000 characters of each file, and about 600,000 characters in total per chat
 - Any single file: 100 MB before it is read
 
-Office files (Word, Excel, PowerPoint), zip, audio and video files are not supported. Save Office files as PDF first.
+Audio and video files are not supported. Old Office files (`.doc`, `.xls`, `.ppt`) and programs cannot be read.
 
 ## Privacy
 
@@ -111,6 +113,7 @@ Never put your API key in `index.html` or upload it to GitHub.
 - The agents cannot run code, open links or search the web. They only write text.
 - The chat and its files are sent again on every turn, so the "in" tokens grow. Use **Messages to send** to limit this.
 - Token counts come from Gemini and cover only the replies you see. Stopped or failed calls are not counted.
+- Dates in Excel files may appear as plain numbers.
 
 ## Example roles: coder and reviewer
 
@@ -130,7 +133,7 @@ Send your task to **Both**, then click **Let them talk**. Click **Stop** when yo
 
 ## Testing
 
-Chat and these file types were tested with a real Gemini API key: text, PDF and image files. Not every model, file type or setting was tested with a real key.
+Chat and these file types were tested with a real Gemini API key: text, Office, zip, PDF and image files. Not every model, file type or setting was tested with a real key.
 
 ## License
 

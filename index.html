@@ -145,6 +145,76 @@ function decodeText(bytes) {
   for (const b of head) { if (!b) return null; if (b < 32 && ![9,10,12,13,27].includes(b)) odd++; }
   return odd > head.length*.02 ? null : dec('utf-8', true) ?? dec('shift_jis', true) ?? dec('windows-1252');
 }
+/** A small zip reader. Word, Excel and PowerPoint files are zips too. */
+function readZip(bytes) {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), bad = () => new Error('This file looks damaged.');
+  let e = bytes.length - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw bad();
+  const files = new Map(); let p = v.getUint32(e+16, true);
+  for (let n = v.getUint16(e+10, true); n--;) {
+    if (p + 46 > bytes.length || v.getUint32(p, true) !== 0x02014b50) throw bad();
+    const len = v.getUint16(p+28, true), name = new TextDecoder().decode(bytes.subarray(p+46, p+46+len));
+    files.set(name, {locked:v.getUint16(p+8, true) & 1, method:v.getUint16(p+10, true), size:v.getUint32(p+20, true), at:v.getUint32(p+42, true)});
+    p += 46 + len + v.getUint16(p+30, true) + v.getUint16(p+32, true);
+  }
+  return {names:[...files.keys()], async read(name) {
+    const f = files.get(name); if (!f) return null;
+    if (f.locked) throw new Error('It is protected by a password.');
+    const from = f.at + 30 + v.getUint16(f.at+26, true) + v.getUint16(f.at+28, true), raw = bytes.subarray(from, from + f.size);
+    if (f.method === 0) return raw;
+    if (f.method !== 8) throw new Error('It uses a kind of compression that is not supported.');
+    const rd = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), out = []; let total = 0;
+    for (let r; !(r = await rd.read()).done;) {
+      if ((total += r.value.length) > 5e7) { rd.cancel(); throw new Error('It is too large once unpacked.'); }
+      out.push(r.value);
+    }
+    return new Uint8Array(await new Blob(out).arrayBuffer());
+  }};
+}
+const parseXML = b => new DOMParser().parseFromString(b ? new TextDecoder().decode(b) : '<none/>', 'application/xml');
+const tags = (n, t) => [...n.getElementsByTagNameNS('*', t)];
+/** Text of a Word, PowerPoint or OpenDocument part, one line per paragraph. */
+function paragraphs(doc) {
+  const walk = n => n.nodeType === 3 ? (/^(t|p|span|a|h)$/.test(n.parentNode.localName) ? n.data : '')
+    : /^(del|instrText|Fallback)$/.test(n.localName) ? '' : n.localName === 'tab' && n.parentNode.localName !== 'tabs' ? '\t' : /^(br|line-break)$/.test(n.localName) ? '\n' : n.localName === 's' && !n.childNodes.length ? ' '
+    : [...n.childNodes].map(walk).join('') + (/^(p|h)$/.test(n.localName) ? '\n' : '');
+  return walk(doc.documentElement).replace(/\n{3,}/g, '\n\n').trim();
+}
+async function sheetText(zip) {
+  const strings = tags(parseXML(await zip.read('xl/sharedStrings.xml')), 'si').map(si => tags(si, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join(''));
+  const rels = Object.fromEntries(tags(parseXML(await zip.read('xl/_rels/workbook.xml.rels')), 'Relationship').map(r => [r.getAttribute('Id'), r.getAttribute('Target')]));
+  let out = '';
+  for (const s of tags(parseXML(await zip.read('xl/workbook.xml')), 'sheet')) {
+    const target = rels[s.getAttribute('r:id')] || ''; if (!/worksheets\//.test(target)) continue;
+    out += `Sheet: ${s.getAttribute('name')}\n`;
+    for (const row of tags(parseXML(await zip.read(target.startsWith('/') ? target.slice(1) : 'xl/' + target)), 'row')) {
+      const cells = [];
+      for (const c of tags(row, 'c')) {
+        const type = c.getAttribute('t'), val = tags(c, 'v')[0]?.textContent ?? '';
+        const col = [...(c.getAttribute('r') || '').replace(/\d/g, '')].reduce((a, x) => a*26 + x.charCodeAt(0) - 64, 0) - 1;
+        cells[col >= 0 && col < 16384 ? col : cells.length] = type === 's' ? strings[val] : type === 'inlineStr' ? tags(c, 't').map(t => t.textContent).join('') : val;
+      }
+      const line = Array.from(cells, x => x ?? '').join('\t').trimEnd(); if (line) out += line + '\n';
+      if (out.length > MAX_TEXT) return out;
+    }
+    out += '\n';
+  }
+  return out;
+}
+async function zipText(zip) {
+  const has = n => zip.names.includes(n), xml = async n => paragraphs(parseXML(await zip.read(n)));
+  if (has('word/document.xml')) return xml('word/document.xml');
+  if (has('xl/workbook.xml')) return sheetText(zip);
+  const num = n => +n.match(/\d+/)[0], slides = zip.names.filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a,b) => num(a)-num(b));
+  if (slides.length) { let t = ''; for (const n of slides) t += `Slide ${num(n)}\n${await xml(n)}\n\n`; return t; }
+  if (has('content.xml') && has('mimetype')) return xml('content.xml');
+  let t = `Files inside:\n${zip.names.slice(0, 500).join('\n')}\n`; // an ordinary zip: its list, then whatever is text
+  for (const n of zip.names) {
+    if (n.endsWith('/') || t.length > MAX_TEXT) continue;
+    const s = decodeText(await zip.read(n)); if (s?.trim()) t += `\n--- ${n} ---\n${s}\n`;
+  }
+  return t;
+}
 /** Turn any file into {text} or {mime, data}. Throws with a reason people can act on. */
 async function readFile(file) {
   if (!file.size) throw new Error('It is empty.');
@@ -158,11 +228,9 @@ async function readFile(file) {
     if (m.blob.size*4/3 > MAX_MEDIA) throw new Error(`It is too large. The limit is about ${sizeOf(MAX_MEDIA*3/4)}.`);
     return {mime:m.mime, data:await toBase64(m.blob)};
   }
-  const bytes = new Uint8Array(await file.arrayBuffer()), starts = (...b) => b.every((x, i) => bytes[i] === x);
-  // New Office files are zips ("PK"). Old or password-protected ones start with D0 CF 11 E0.
-  if (starts(0x50, 0x4b) && bytes[2] < 9 || starts(0xd0, 0xcf, 0x11, 0xe0)) throw new Error('Office and zip files are not supported. Save it as a PDF or text file first.');
-  const text = decodeText(bytes);
-  if (text == null) throw new Error(isAV ? NO_AUDIO_VIDEO : 'Gemini cannot read this kind of file. If you can, save it as a PDF or text file first.');
+  const bytes = new Uint8Array(await file.arrayBuffer()), zip = bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] < 9;
+  const text = zip ? await zipText(readZip(bytes)) : decodeText(bytes);
+  if (text == null) throw new Error(isAV ? NO_AUDIO_VIDEO : 'Gemini cannot read this kind of file. If you can, save it as a PDF, text or a newer Office file first.');
   if (!text.trim()) throw new Error('No text was found in it. Try saving it as a PDF.');
   return text.length > MAX_TEXT ? {text:text.slice(0, MAX_TEXT), cut:true} : {text};
 }
